@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>WebRTC LAN Video Streamer</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Font: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: #09090b;
+      color: #f4f4f5;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* Custom scrollbar for textareas */
+    textarea::-webkit-scrollbar {
+      width: 6px;
+    }
+    textarea::-webkit-scrollbar-track {
+      background: #18181b;
+      border-radius: 4px;
+    }
+    textarea::-webkit-scrollbar-thumb {
+      background: #3f3f46;
+      border-radius: 4px;
+    }
+    video {
+      background-color: #000;
+    }
+    /* Subtle pulse for waiting status */
+    @keyframes soft-pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+    .animate-soft-pulse {
+      animation: soft-pulse 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-indigo-500/30 selection:text-indigo-200">
+
+  <!-- Toast Notification Container (No alert() used) -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200">
+    <div id="toastInner" class="px-4 py-2.5 rounded-xl text-sm font-medium shadow-2xl border backdrop-blur-md bg-zinc-900/95 border-zinc-700 text-zinc-100 flex items-center gap-2">
+      <span id="toastIcon"></span>
+      <span id="toastMessage">Message</span>
+    </div>
+  </div>
+
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-30 border-b border-zinc-800/80 bg-zinc-950/85 backdrop-blur-md">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <button id="backHomeBtn" class="hidden p-2 -ml-2 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/70 transition" title="Change Role" aria-label="Change Role">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+          </svg>
+        </button>
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+          <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-sm sm:text-base font-semibold tracking-tight leading-tight">LAN Video Streamer</h1>
+          <p id="roleSubtitle" class="text-[11px] text-zinc-400 leading-tight">Serverless WebRTC</p>
+        </div>
+      </div>
+
+      <!-- Connection Status Badge -->
+      <div id="statusBadge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border bg-zinc-900 border-zinc-700/80 text-zinc-300">
+        <span id="statusDot" class="w-2 h-2 rounded-full bg-zinc-500"></span>
+        <span id="statusText">Disconnected</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-6 sm:py-8">
+
+    <!-- ==================== ROLE SELECTION SCREEN ==================== -->
+    <section id="roleScreen" class="max-w-2xl mx-auto">
+      <div class="text-center mb-8">
+        <span class="inline-block px-3 py-1 rounded-full text-xs font-medium bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 mb-4">
+          Pure LAN &bull; No Signaling Server
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-bold tracking-tight mb-2">Choose Device Role</h2>
+        <p class="text-sm sm:text-base text-zinc-400">
+          Stream live camera video between two devices on the same Wi-Fi / LAN network using direct WebRTC.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+        <!-- Side A Card -->
+        <button id="selectSenderBtn" class="group text-left p-6 rounded-2xl bg-zinc-900/90 border border-zinc-800 hover:border-indigo-500/60 hover:bg-zinc-900 transition-all duration-200 shadow-lg hover:shadow-indigo-500/10 active:scale-[0.98]">
+          <div class="w-12 h-12 rounded-xl bg-indigo-500/15 border border-indigo-500/25 flex items-center justify-center mb-4 text-indigo-400 group-hover:scale-105 transition-transform">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/>
+            </svg>
+          </div>
+          <h3 class="text-lg font-semibold text-zinc-100 mb-1">Side A: Sender</h3>
+          <p class="text-sm text-zinc-400 leading-relaxed">
+            Use this phone or device's camera(s) to send the live video feed. Supports switching lenses.
+          </p>
+          <div class="mt-4 inline-flex items-center text-xs font-medium text-indigo-400 group-hover:translate-x-1 transition-transform">
+            Open Camera Mode
+            <svg class="w-3.5 h-3.5 ml-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+            </svg>
+          </div>
+        </button>
+
+        <!-- Side B Card -->
+        <button id="selectReceiverBtn" class="group text-left p-6 rounded-2xl bg-zinc-900/90 border border-zinc-800 hover:border-cyan-500/60 hover:bg-zinc-900 transition-all duration-200 shadow-lg hover:shadow-cyan-500/10 active:scale-[0.98]">
+          <div class="w-12 h-12 rounded-xl bg-cyan-500/15 border border-cyan-500/25 flex items-center justify-center mb-4 text-cyan-400 group-hover:scale-105 transition-transform">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+            </svg>
+          </div>
+          <h3 class="text-lg font-semibold text-zinc-100 mb-1">Side B: Receiver</h3>
+          <p class="text-sm text-zinc-400 leading-relaxed">
+            View the incoming live video stream from Side A with fullscreen support.
+          </p>
+          <div class="mt-4 inline-flex items-center text-xs font-medium text-cyan-400 group-hover:translate-x-1 transition-transform">
+            Open Viewer Mode
+            <svg class="w-3.5 h-3.5 ml-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+            </svg>
+          </div>
+        </button>
+      </div>
+
+      <!-- HTTPS / Localhost Warning Banner -->
+      <div class="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 flex gap-3 items-start">
+        <svg class="w-5 h-5 text-amber-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
+        </svg>
+        <div class="text-xs sm:text-sm text-amber-200/90 leading-relaxed">
+          <strong class="font-semibold text-amber-300">Mobile Camera Requirement:</strong>
+          Modern mobile browsers (iOS Safari, Android Chrome) require <strong>HTTPS</strong> or <strong>localhost</strong> to access the camera API (<code class="px-1 py-0.5 rounded bg-amber-500/20 font-mono text-[11px]">getUserMedia</code>). If opening via a LAN IP like <code class="px-1 py-0.5 rounded bg-amber-500/20 font-mono text-[11px]">http://192.168.x.x</code>, use a local HTTPS server or Chrome's <code class="px-1 py-0.5 rounded bg-amber-500/20 font-mono text-[11px]">chrome://flags/#unsafely-treat-insecure-origin-as-secure</code>.
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SIDE A: SENDER (CAMERA) ==================== -->
+    <section id="senderScreen" class="hidden space-y-6">
+      <!-- Top Grid: Video Preview + Camera Controls -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- Video Preview Box -->
+        <div class="lg:col-span-7 bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden flex flex-col">
+          <div class="relative aspect-video bg-black flex items-center justify-center">
+            <video id="localVideo" class="w-full h-full object-contain" autoplay playsinline muted></video>
+            <div id="localVideoPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center text-zinc-500 p-4 text-center">
+              <svg class="w-12 h-12 mb-2 opacity-40" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+              </svg>
+              <p class="text-sm">Camera is off. Tap <strong>Start Camera</strong> below.</p>
+            </div>
+            <!-- Resolution overlay -->
+            <div id="localStatsBadge" class="hidden absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/65 backdrop-blur-sm text-[11px] font-mono text-zinc-200 border border-white/10">
+              0x0
+            </div>
+          </div>
+
+          <!-- Camera Selection & Controls -->
+          <div class="p-4 border-t border-zinc-800 space-y-3">
+            <div class="flex flex-col sm:flex-row gap-3">
+              <div class="flex-1">
+                <label for="cameraSelect" class="block text-xs font-medium text-zinc-400 mb-1.5">Camera Lens</label>
+                <select id="cameraSelect" class="w-full px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-sm text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="">Start camera to detect lenses...</option>
+                </select>
+              </div>
+              <div class="flex items-end gap-2">
+                <button id="toggleCameraBtn" class="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white text-sm font-medium transition flex items-center justify-center gap-2 whitespace-nowrap">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                  </svg>
+                  <span id="toggleCameraText">Start Camera</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Optional STUN toggle for tricky routers -->
+            <label class="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer select-none pt-1">
+              <input id="senderStunToggle" type="checkbox" class="rounded bg-zinc-950 border-zinc-700 text-indigo-500 focus:ring-indigo-500">
+              <span>Include optional Google STUN fallback (keep unchecked for pure offline LAN)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Step-by-Step Signaling Panel -->
+        <div class="lg:col-span-5 space-y-4">
+          <!-- Step 1: Create & Copy Offer -->
+          <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+                <span class="w-5 h-5 rounded-full bg-indigo-500/20 text-indigo-400 text-xs flex items-center justify-center font-bold">1</span>
+                Create &amp; Send Offer
+              </h3>
+              <button id="createOfferBtn" disabled class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-medium transition">
+                Create Offer
+              </button>
+            </div>
+            <p class="text-xs text-zinc-400">
+              Start your camera, tap <strong>Create Offer</strong>, wait for ICE gathering to finish, then copy the code to Side B.
+            </p>
+            <div class="relative">
+              <textarea id="senderOfferOutput" readonly rows="4" placeholder="Your SDP Offer will appear here..." class="w-full p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-300 resize-none focus:outline-none focus:border-indigo-500"></textarea>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span id="senderIceStatus" class="text-[11px] text-zinc-500">Idle</span>
+              <button id="copyOfferBtn" disabled class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-100 text-xs font-medium transition flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                </svg>
+                Copy Offer
+              </button>
+            </div>
+          </div>
+
+          <!-- Step 2: Paste Answer & Connect -->
+          <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+                <span class="w-5 h-5 rounded-full bg-indigo-500/20 text-indigo-400 text-xs flex items-center justify-center font-bold">2</span>
+                Paste Answer from Side B
+              </h3>
+              <button id="pasteAnswerBtn" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition">
+                Paste
+              </button>
+            </div>
+            <textarea id="senderAnswerInput" rows="4" placeholder="Paste Side B's SDP Answer here..." class="w-full p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-300 resize-none focus:outline-none focus:border-indigo-500"></textarea>
+            <div class="flex gap-2">
+              <button id="connectAnswerBtn" class="flex-1 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white text-sm font-medium transition">
+                Connect
+              </button>
+              <button id="senderResetBtn" class="px-3 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-sm font-medium transition" title="Reset Connection">
+                Reset
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SIDE B: RECEIVER (VIEWER) ==================== -->
+    <section id="receiverScreen" class="hidden space-y-6">
+      <!-- Large Video Viewer -->
+      <div class="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden">
+        <div id="remoteVideoWrapper" class="relative aspect-video bg-black flex items-center justify-center">
+          <video id="remoteVideo" class="w-full h-full object-contain" autoplay playsinline></video>
+          <div id="remoteVideoPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center text-zinc-500 p-4 text-center">
+            <svg class="w-14 h-14 mb-3 opacity-35" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+            </svg>
+            <p class="text-sm font-medium text-zinc-400">Waiting for video stream from Side A...</p>
+            <p class="text-xs text-zinc-600 mt-1">Complete the Offer / Answer exchange below.</p>
+          </div>
+          <!-- Viewer Overlay Controls -->
+          <div class="absolute bottom-3 right-3 flex items-center gap-2">
+            <div id="remoteStatsBadge" class="hidden px-2.5 py-1.5 rounded-lg bg-black/65 backdrop-blur-sm text-[11px] font-mono text-zinc-200 border border-white/10">
+              0x0
+            </div>
+            <button id="fullscreenBtn" class="p-2.5 rounded-xl bg-black/65 hover:bg-black/85 backdrop-blur-sm text-zinc-100 border border-white/15 transition" title="Toggle Fullscreen" aria-label="Toggle Fullscreen">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Signaling Exchange Grid -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- Step 1: Paste Offer -->
+        <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+              <span class="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-400 text-xs flex items-center justify-center font-bold">1</span>
+              Paste Offer from Side A
+            </h3>
+            <button id="pasteOfferBtn" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition">
+              Paste
+            </button>
+          </div>
+          <p class="text-xs text-zinc-400">
+            Paste the SDP Offer generated by Side A, then tap <strong>Generate Answer</strong>.
+          </p>
+          <textarea id="receiverOfferInput" rows="4" placeholder="Paste Side A's SDP Offer here..." class="w-full p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-300 resize-none focus:outline-none focus:border-cyan-500"></textarea>
+          <div class="flex gap-2">
+            <button id="generateAnswerBtn" class="flex-1 px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 active:bg-cyan-700 text-white text-sm font-medium transition">
+              Generate Answer
+            </button>
+            <button id="receiverResetBtn" class="px-3 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-sm font-medium transition" title="Reset Connection">
+              Reset
+            </button>
+          </div>
+        </div>
+
+        <!-- Step 2: Copy Answer -->
+        <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+              <span class="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-400 text-xs flex items-center justify-center font-bold">2</span>
+              Copy Answer to Side A
+            </h3>
+            <button id="copyAnswerBtn" disabled class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-100 text-xs font-medium transition flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+              </svg>
+              Copy Answer
+            </button>
+          </div>
+          <p class="text-xs text-zinc-400">
+            Send this SDP Answer back to Side A so it can paste it and finish connecting.
+          </p>
+          <textarea id="receiverAnswerOutput" readonly rows="4" placeholder="Your SDP Answer will appear here..." class="w-full p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-300 resize-none focus:outline-none focus:border-cyan-500"></textarea>
+          <div class="flex items-center justify-between">
+            <span id="receiverIceStatus" class="text-[11px] text-zinc-500">Idle</span>
+            <label class="flex items-center gap-1.5 text-[11px] text-zinc-500 cursor-pointer select-none">
+              <input id="receiverStunToggle" type="checkbox" class="rounded bg-zinc-950 border-zinc-700 text-cyan-500 focus:ring-cyan-500">
+              <span>STUN fallback</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // ==================== STATE ====================
+    let currentRole = null; // 'sender' | 'receiver'
+    let pc = null;
+    let localStream = null;
+    let toastTimer = null;
+
+    // ==================== DOM REFERENCES ====================
+    const el = (id) => document.getElementById(id);
+
+    const roleScreen = el('roleScreen');
+    const senderScreen = el('senderScreen');
+    const receiverScreen = el('receiverScreen');
+    const backHomeBtn = el('backHomeBtn');
+    const roleSubtitle = el('roleSubtitle');
+
+    const statusBadge = el('statusBadge');
+    const statusDot = el('statusDot');
+    const statusText = el('statusText');
+
+    // Sender elements
+    const localVideo = el('localVideo');
+    const localVideoPlaceholder = el('localVideoPlaceholder');
+    const localStatsBadge = el('localStatsBadge');
+    const cameraSelect = el('cameraSelect');
+    const toggleCameraBtn = el('toggleCameraBtn');
+    const toggleCameraText = el('toggleCameraText');
+    const createOfferBtn = el('createOfferBtn');
+    const senderOfferOutput = el('senderOfferOutput');
+    const copyOfferBtn = el('copyOfferBtn');
+    const senderIceStatus = el('senderIceStatus');
+    const senderAnswerInput = el('senderAnswerInput');
+    const pasteAnswerBtn = el('pasteAnswerBtn');
+    const connectAnswerBtn = el('connectAnswerBtn');
+    const senderResetBtn = el('senderResetBtn');
+    const senderStunToggle = el('senderStunToggle');
+
+    // Receiver elements
+    const remoteVideoWrapper = el('remoteVideoWrapper');
+    const remoteVideo = el('remoteVideo');
+    const remoteVideoPlaceholder = el('remoteVideoPlaceholder');
+    const remoteStatsBadge = el('remoteStatsBadge');
+    const fullscreenBtn = el('fullscreenBtn');
+    const receiverOfferInput = el('receiverOfferInput');
+    const pasteOfferBtn = el('pasteOfferBtn');
+    const generateAnswerBtn = el('generateAnswerBtn');
+    const receiverAnswerOutput = el('receiverAnswerOutput');
+    const copyAnswerBtn = el('copyAnswerBtn');
+    const receiverIceStatus = el('receiverIceStatus');
+    const receiverResetBtn = el('receiverResetBtn');
+    const receiverStunToggle = el('receiverStunToggle');
+
+    // ==================== UI HELPERS ====================
+    function showToast(message, type = 'info') {
+      const toast = el('toast');
+      const inner = el('toastInner');
+      const msg = el('toastMessage');
+      const icon = el('toastIcon');
+
+      msg.textContent = message;
+      inner.className = 'px-4 py-2.5 rounded-xl text-sm font-medium shadow-2xl border backdrop-blur-md flex items-center gap-2 ';
+
+      if (type === 'success') {
+        inner.className += 'bg-emerald-950/90 border-emerald-700/70 text-emerald-200';
+        icon.textContent = '✓';
+      } else if (type === 'error') {
+        inner.className += 'bg-rose-950/90 border-rose-700/70 text-rose-200';
+        icon.textContent = '✕';
+      } else {
+        inner.className += 'bg-zinc-900/95 border-zinc-700 text-zinc-100';
+        icon.textContent = 'ℹ';
+      }
+
+      toast.classList.remove('opacity-0', 'translate-y-2');
+      toast.classList.add('opacity-100', 'translate-y-0');
+
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        toast.classList.remove('opacity-100', 'translate-y-0');
+      }, 2800);
+    }
+
+    function setStatus(state) {
+      // state: 'disconnected' | 'waiting' | 'connecting' | 'connected'
+      const map = {
+        disconnected: {
+          text: 'Disconnected',
+          dot: 'bg-zinc-500',
+          badge: 'bg-zinc-900 border-zinc-700/80 text-zinc-300'
+        },
+        waiting: {
+          text: 'Waiting',
+          dot: 'bg-amber-400 animate-soft-pulse',
+          badge: 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+        },
+        connecting: {
+          text: 'Connecting',
+          dot: 'bg-cyan-400 animate-soft-pulse',
+          badge: 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300'
+        },
+        connected: {
+          text: 'Connected',
+          dot: 'bg-emerald-400',
+          badge: 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+        }
+      };
+
+      const cfg = map[state] || map.disconnected;
+      statusText.textContent = cfg.text;
+      statusDot.className = `w-2 h-2 rounded-full ${cfg.dot}`;
+      statusBadge.className = `inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border ${cfg.badge}`;
+    }
+
+    function copyToClipboard(textarea, label) {
+      if (!textarea.value.trim()) {
+        showToast(`No ${label} to copy yet.`, 'error');
+        return;
+      }
+      textarea.select();
+      textarea.setSelectionRange(0, textarea.value.length);
+      try {
+        const ok = document.execCommand('copy');
+        if (ok) {
+          showToast(`${label} copied!`, 'success');
+        } else {
+          showToast('Copy failed. Please copy manually.', 'error');
+        }
+      } catch (err) {
+        showToast('Copy failed. Please copy manually.', 'error');
+      }
+      window.getSelection()?.removeAllRanges();
+    }
+
+    async function pasteFromClipboard(textarea, label) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.readText) {
+          const text = await navigator.clipboard.readText();
+          if (text) {
+            textarea.value = text.trim();
+            showToast(`${label} pasted!`, 'success');
+            return;
+          }
+        }
+        textarea.focus();
+        showToast('Tap and hold inside the box to paste.', 'info');
+      } catch (err) {
+        textarea.focus();
+        showToast('Clipboard blocked. Paste manually.', 'info');
+      }
+    }
+
+    // ==================== ROLE NAVIGATION ====================
+    function openRole(role) {
+      currentRole = role;
+      roleScreen.classList.add('hidden');
+      backHomeBtn.classList.remove('hidden');
+
+      if (role === 'sender') {
+        senderScreen.classList.remove('hidden');
+        receiverScreen.classList.add('hidden');
+        roleSubtitle.textContent = 'Side A • Camera Sender';
+      } else {
+        receiverScreen.classList.remove('hidden');
+        senderScreen.classList.add('hidden');
+        roleSubtitle.textContent = 'Side B • Video Receiver';
+      }
+      setStatus('disconnected');
+    }
+
+    function goHome() {
+      cleanupConnection();
+      stopCamera();
+      currentRole = null;
+      senderScreen.classList.add('hidden');
+      receiverScreen.classList.add('hidden');
+      roleScreen.classList.remove('hidden');
+      backHomeBtn.classList.add('hidden');
+      roleSubtitle.textContent = 'Serverless WebRTC';
+      setStatus('disconnected');
+    }
+
+    el('selectSenderBtn').addEventListener('click', () => openRole('sender'));
+    el('selectReceiverBtn').addEventListener('click', () => openRole('receiver'));
+    backHomeBtn.addEventListener('click', goHome);
+
+    // ==================== WEBRTC HELPERS ====================
+    function getRtcConfig(useStun) {
+      if (useStun) {
+        return {
+          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+        };
+      }
+      return { iceServers: [] };
+    }
+
+    function createPeerConnection(useStun) {
+      cleanupConnection();
+      pc = new RTCPeerConnection(getRtcConfig(useStun));
+
+      pc.onconnectionstatechange = () => {
+        const state = pc.connectionState;
+        if (state === 'connected') {
+          setStatus('connected');
+          showToast('Video link connected!', 'success');
+        } else if (state === 'connecting') {
+          setStatus('connecting');
+        } else if (state === 'disconnected' || state === 'failed' || state === 'closed') {
+          setStatus('disconnected');
+          if (state === 'failed') {
+            showToast('Connection failed. Ensure both devices are on the same LAN.', 'error');
+          }
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        const iceState = pc.iceConnectionState;
+        if (iceState === 'connected' || iceState === 'completed') {
+          setStatus('connected');
+        } else if (iceState === 'checking') {
+          setStatus('connecting');
+        }
+      };
+
+      return pc;
+    }
+
+    function cleanupConnection() {
+      if (pc) {
+        pc.onconnectionstatechange = null;
+        pc.oniceconnectionstatechange = null;
+        pc.onicecandidate = null;
+        pc.ontrack = null;
+        try { pc.close(); } catch (_) {}
+        pc = null;
+      }
+    }
+
+    // Waits until ICE gathering completes (or 2.5s timeout fallback) so no signaling server is needed
+    function waitForIceGathering(peerConnection, statusEl) {
+      return new Promise((resolve) => {
+        if (peerConnection.iceGatheringState === 'complete') {
+          statusEl.textContent = 'ICE gathering complete';
+          resolve();
+          return;
+        }
+
+        statusEl.textContent = 'Gathering local ICE candidates...';
+        let settled = false;
+
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          peerConnection.removeEventListener('icegatheringstatechange', onStateChange);
+          clearTimeout(timer);
+          statusEl.textContent = 'ICE ready (no server needed)';
+          resolve();
+        };
+
+        const onStateChange = () => {
+          if (peerConnection.iceGatheringState === 'complete') {
+            finish();
+          }
+        };
+
+        peerConnection.addEventListener('icegatheringstatechange', onStateChange);
+        const timer = setTimeout(finish, 2500);
+      });
+    }
+
+    // ==================== SIDE A: CAMERA MANAGEMENT ====================
+    async function populateCameraList(activeDeviceId = null) {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const videoInputs = devices.filter(d => d.kind === 'videoinput');
+
+        cameraSelect.innerHTML = '';
+        if (videoInputs.length === 0) {
+          cameraSelect.innerHTML = '<option value="">No cameras detected</option>';
+          return;
+        }
+
+        videoInputs.forEach((device, idx) => {
+          const option = document.createElement('option');
+          option.value = device.deviceId;
+          option.textContent = device.label || `Camera ${idx + 1}`;
+          if (activeDeviceId && device.deviceId === activeDeviceId) {
+            option.selected = true;
+          }
+          cameraSelect.appendChild(option);
+        });
+      } catch (err) {
+        showToast('Could not list cameras.', 'error');
+      }
+    }
+
+    async function startCamera(deviceId = null) {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('Camera API unavailable. Use HTTPS or localhost.', 'error');
+        return;
+      }
+
+      const constraints = {
+        audio: false,
+        video: deviceId
+          ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+          : { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
+      };
+
+      try {
+        const newStream = await navigator.mediaDevices.getUserMedia(constraints);
+
+        // If already streaming over WebRTC, seamlessly replace the video track
+        const newVideoTrack = newStream.getVideoTracks()[0];
+        if (pc) {
+          const sender = pc.getSenders().find(s => s.track && s.track.kind === 'video');
+          if (sender) {
+            await sender.replaceTrack(newVideoTrack);
+          }
+        }
+
+        // Stop previous local stream tracks
+        if (localStream) {
+          localStream.getTracks().forEach(t => t.stop());
+        }
+
+        localStream = newStream;
+        localVideo.srcObject = localStream;
+        localVideoPlaceholder.classList.add('hidden');
+        localStatsBadge.classList.remove('hidden');
+
+        toggleCameraText.textContent = 'Stop Camera';
+        toggleCameraBtn.classList.replace('bg-indigo-600', 'bg-rose-600');
+        toggleCameraBtn.classList.replace('hover:bg-indigo-500', 'hover:bg-rose-500');
+        createOfferBtn.disabled = false;
+
+        // Enumerate cameras now that permission is granted so full labels appear
+        const settings = newVideoTrack.getSettings();
+        await populateCameraList(settings.deviceId);
+        showToast('Camera started.', 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('Camera access denied or failed. Check HTTPS/permissions.', 'error');
+      }
+    }
+
+    function stopCamera() {
+      if (localStream) {
+        localStream.getTracks().forEach(t => t.stop());
+        localStream = null;
+      }
+      localVideo.srcObject = null;
+      localVideoPlaceholder.classList.remove('hidden');
+      localStatsBadge.classList.add('hidden');
+
+      toggleCameraText.textContent = 'Start Camera';
+      toggleCameraBtn.classList.remove('bg-rose-600', 'hover:bg-rose-500');
+      toggleCameraBtn.classList.add('bg-indigo-600', 'hover:bg-indigo-500');
+      createOfferBtn.disabled = true;
+    }
+
+    toggleCameraBtn.addEventListener('click', () => {
+      if (localStream) {
+        stopCamera();
+      } else {
+        startCamera(cameraSelect.value || null);
+      }
+    });
+
+    cameraSelect.addEventListener('change', () => {
+      if (localStream && cameraSelect.value) {
+        startCamera(cameraSelect.value);
+      }
+    });
+
+    localVideo.addEventListener('loadedmetadata', () => {
+      localStatsBadge.textContent = `${localVideo.videoWidth}x${localVideo.videoHeight}`;
+    });
+
+    // ==================== SIDE A: SIGNALING ====================
+    createOfferBtn.addEventListener('click', async () => {
+      if (!localStream) {
+        showToast('Start your camera first.', 'error');
+        return;
+      }
+
+      try {
+        createOfferBtn.disabled = true;
+        copyOfferBtn.disabled = true;
+        senderOfferOutput.value = '';
+        setStatus('waiting');
+
+        const peer = createPeerConnection(senderStunToggle.checked);
+        localStream.getTracks().forEach(track => peer.addTrack(track, localStream));
+
+        const offer = await peer.createOffer();
+        await peer.setLocalDescription(offer);
+        await waitForIceGathering(peer, senderIceStatus);
+
+        senderOfferOutput.value = JSON.stringify(peer.localDescription);
+        copyOfferBtn.disabled = false;
+        showToast('Offer ready! Copy and send to Side B.', 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('Failed to create offer.', 'error');
+        setStatus('disconnected');
+      } finally {
+        createOfferBtn.disabled = !localStream;
+      }
+    });
+
+    copyOfferBtn.addEventListener('click', () => copyToClipboard(senderOfferOutput, 'Offer'));
+    pasteAnswerBtn.addEventListener('click', () => pasteFromClipboard(senderAnswerInput, 'Answer'));
+
+    connectAnswerBtn.addEventListener('click', async () => {
+      if (!pc) {
+        showToast('Create an Offer first.', 'error');
+        return;
+      }
+      const raw = senderAnswerInput.value.trim();
+      if (!raw) {
+        showToast('Paste Side B\'s Answer first.', 'error');
+        return;
+      }
+
+      try {
+        const answer = JSON.parse(raw);
+        if (answer.type !== 'answer' || !answer.sdp) {
+          throw new Error('Invalid SDP Answer format');
+        }
+        setStatus('connecting');
+        await pc.setRemoteDescription(new RTCSessionDescription(answer));
+        showToast('Answer applied! Connecting...', 'info');
+      } catch (err) {
+        console.error(err);
+        showToast('Invalid Answer code. Make sure you copied the full JSON.', 'error');
+        setStatus('waiting');
+      }
+    });
+
+    senderResetBtn.addEventListener('click', () => {
+      cleanupConnection();
+      senderOfferOutput.value = '';
+      senderAnswerInput.value = '';
+      senderIceStatus.textContent = 'Idle';
+      copyOfferBtn.disabled = true;
+      setStatus('disconnected');
+      showToast('Sender connection reset.', 'info');
+    });
+
+    // ==================== SIDE B: SIGNALING ====================
+    pasteOfferBtn.addEventListener('click', () => pasteFromClipboard(receiverOfferInput, 'Offer'));
+    copyAnswerBtn.addEventListener('click', () => copyToClipboard(receiverAnswerOutput, 'Answer'));
+
+    generateAnswerBtn.addEventListener('click', async () => {
+      const raw = receiverOfferInput.value.trim();
+      if (!raw) {
+        showToast('Paste Side A\'s Offer first.', 'error');
+        return;
+      }
+
+      try {
+        const offer = JSON.parse(raw);
+        if (offer.type !== 'offer' || !offer.sdp) {
+          throw new Error('Invalid SDP Offer format');
+        }
+
+        generateAnswerBtn.disabled = true;
+        copyAnswerBtn.disabled = true;
+        receiverAnswerOutput.value = '';
+        setStatus('waiting');
+
+        const peer = createPeerConnection(receiverStunToggle.checked);
+        peer.ontrack = (event) => {
+          if (event.streams && event.streams[0]) {
+            remoteVideo.srcObject = event.streams[0];
+          } else {
+            const inboundStream = new MediaStream([event.track]);
+            remoteVideo.srcObject = inboundStream;
+          }
+          remoteVideoPlaceholder.classList.add('hidden');
+          remoteStatsBadge.classList.remove('hidden');
+        };
+
+        await peer.setRemoteDescription(new RTCSessionDescription(offer));
+        const answer = await peer.createAnswer();
+        await peer.setLocalDescription(answer);
+        await waitForIceGathering(peer, receiverIceStatus);
+
+        receiverAnswerOutput.value = JSON.stringify(peer.localDescription);
+        copyAnswerBtn.disabled = false;
+        showToast('Answer ready! Copy and send back to Side A.', 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('Invalid Offer code. Make sure you copied the full JSON.', 'error');
+        setStatus('disconnected');
+      } finally {
+        generateAnswerBtn.disabled = false;
+      }
+    });
+
+    receiverResetBtn.addEventListener('click', () => {
+      cleanupConnection();
+      remoteVideo.srcObject = null;
+      remoteVideoPlaceholder.classList.remove('hidden');
+      remoteStatsBadge.classList.add('hidden');
+      receiverOfferInput.value = '';
+      receiverAnswerOutput.value = '';
+      receiverIceStatus.textContent = 'Idle';
+      copyAnswerBtn.disabled = true;
+      setStatus('disconnected');
+      showToast('Receiver connection reset.', 'info');
+    });
+
+    // ==================== SIDE B: VIEWER CONTROLS ====================
+    remoteVideo.addEventListener('resize', () => {
+      if (remoteVideo.videoWidth && remoteVideo.videoHeight) {
+        remoteStatsBadge.textContent = `${remoteVideo.videoWidth}x${remoteVideo.videoHeight}`;
+      }
+    });
+
+    fullscreenBtn.addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        if (remoteVideoWrapper.requestFullscreen) {
+          remoteVideoWrapper.requestFullscreen();
+        } else if (remoteVideo.webkitEnterFullscreen) {
+          remoteVideo.webkitEnterFullscreen();
+        }
+      } else {
+        document.exitFullscreen();
+      }
+    });
+  </script>
+</body>
+</html>
